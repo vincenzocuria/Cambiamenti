@@ -9,7 +9,7 @@ const BUCKET = 'documents'
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 const MAX_INLINE_BYTES = 4 * 1024 * 1024
 
-export const DOCUMENT_CATEGORIES = ['identity', 'module', 'appointment', 'curriculum', 'certificate', 'other', 'generated', 'report', 'declaration'] as const
+export const DOCUMENT_CATEGORIES = ['identity', 'module', 'appointment', 'curriculum', 'certificate', 'other', 'generated', 'report', 'declaration', 'payslip'] as const
 const PERSON_TYPES = ['student', 'teacher', 'tutor', 'admin_staff', 'staff'] as const
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -79,7 +79,7 @@ export function registerDocumentTools({ server, db, auth }: McpCtx): void {
         corso_id: z.string().uuid().optional(),
         persona_id: z.string().uuid().optional(),
         tipo_persona: z.enum(PERSON_TYPES).optional().describe('Obbligatorio con persona_id'),
-        categoria: z.enum(DOCUMENT_CATEGORIES).describe('report=verbali/rendiconti, declaration=dichiarazioni, appointment=incarichi, other=altro'),
+        categoria: z.enum(DOCUMENT_CATEGORIES).describe('report=verbali/rendiconti, declaration=dichiarazioni, appointment=incarichi, payslip=cedolini, other=altro'),
         titolo: z.string().min(1).max(200),
         nome_file: z.string().min(1).max(200),
         contenuto_base64: z.string().min(1),

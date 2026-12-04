@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { getPreviewUrl, uploadDocument } from './documents'
 import {
   summarizeCoursePayments,
   type CoursePaymentSummary,
@@ -12,6 +13,7 @@ import type {
   CoursePaymentKind,
   CourseReportLine,
   CourseStaffRole,
+  DocumentRow,
 } from '../types/db'
 
 export interface PaymentsData {
@@ -107,17 +109,97 @@ export interface NewCoursePayment {
   paid_on: string
   reference?: string
   notes?: string
+  /** Dati del cedolino (solo compensi al personale). */
+  payslip?: PayslipData | null
+}
+
+export interface PayslipData {
+  /** Mese di competenza, primo giorno del mese (YYYY-MM-01). */
+  period: string | null
+  /** Es. «AGG. 1» per i cedolini aggiuntivi dello stesso mese. */
+  label: string
+  net_amount: number | null
+  irpef: number | null
+  social_security: number | null
+  inail: number | null
+  contract_id: string | null
+  /** File del cedolino da archiviare tra i documenti della persona (collegato al corso). */
+  file: File | null
 }
 
 export async function createCoursePayment(payment: NewCoursePayment): Promise<void> {
+  const { payslip, ...rest } = payment
+  let documentId: string | null = null
+  if (payslip?.file && payment.person_id) {
+    const month = payslip.period ? formatPeriod(payslip.period) : ''
+    const doc = await uploadDocument({
+      personType: 'staff',
+      personId: payment.person_id,
+      courseId: payment.course_id,
+      category: 'payslip',
+      title: ['Cedolino', month, payslip.label.trim()].filter(Boolean).join(' '),
+      file: payslip.file,
+    })
+    documentId = doc.id
+  }
   const { error } = await supabase.from('course_payments').insert({
-    ...payment,
+    ...rest,
     person_id: payment.person_id ?? null,
     role: payment.role ?? null,
     reference: payment.reference?.trim() ?? '',
     notes: payment.notes?.trim() ?? '',
+    ...(payslip
+      ? {
+          period: payslip.period,
+          payslip_label: payslip.label.trim(),
+          net_amount: payslip.net_amount,
+          irpef: payslip.irpef,
+          social_security: payslip.social_security,
+          inail: payslip.inail,
+          contract_id: payslip.contract_id,
+          document_id: documentId,
+        }
+      : {}),
   })
   if (error) throw error
+}
+
+/** «2026-11-01» → «Novembre 2026». */
+export function formatPeriod(period: string): string {
+  const [y, m] = period.split('-').map(Number)
+  if (!y || !m) return period
+  const name = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('it-IT', { month: 'long', timeZone: 'UTC' })
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${y}`
+}
+
+export interface PersonPayment extends CoursePayment {
+  course: { id: string; name: string; edition: string | null; code: string | null } | null
+}
+
+/** Compensi erogati a una persona (cedolini compresi), dal più recente. */
+export async function listPersonPayments(personId: string): Promise<PersonPayment[]> {
+  const { data, error } = await supabase
+    .from('course_payments')
+    .select('*, course:courses(id, name, edition, code)')
+    .eq('person_id', personId)
+    .eq('direction', 'out')
+    .order('period', { ascending: false, nullsFirst: false })
+    .order('paid_on', { ascending: false })
+  if (error) throw error
+  return (data ?? []) as unknown as PersonPayment[]
+}
+
+/** Apre in una nuova scheda il file del cedolino. */
+export async function openPayslip(documentId: string): Promise<void> {
+  const win = window.open('', '_blank')
+  const { data, error } = await supabase.from('documents').select('*').eq('id', documentId).single()
+  if (error) {
+    win?.close()
+    throw error
+  }
+  const url = await getPreviewUrl(data as DocumentRow)
+  if (win) win.location.href = url
+  else window.location.href = url
 }
 
 export async function deleteCoursePayment(id: string): Promise<void> {

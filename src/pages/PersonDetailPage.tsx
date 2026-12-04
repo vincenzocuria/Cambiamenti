@@ -11,6 +11,7 @@ import { PersonForm } from '../components/PersonForm'
 import { DocumentsPanel } from '../components/DocumentsPanel'
 import { GenerateDocumentForm } from '../components/GenerateDocumentForm'
 import { ContractsPanel } from '../components/ContractsPanel'
+import { PayslipsPanel } from '../components/PayslipsPanel'
 import { DangerButton, SecondaryButton } from '../components/Buttons'
 import { EmailLink, WhatsAppLink } from '../components/ContactLinks'
 import { SecretValue } from '../components/SecretValue'
@@ -267,6 +268,10 @@ export function PersonDetailPage({ type }: Props) {
 
       {isStaffType(type) && (
         <ContractsPanel person={person} onDocumentsChanged={() => setDocsKey((n) => n + 1)} />
+      )}
+
+      {isStaffType(type) && (
+        <PayslipsPanel person={person} onDocumentsChanged={() => setDocsKey((n) => n + 1)} />
       )}
 
       <GenerateDocumentForm
