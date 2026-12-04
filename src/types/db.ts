@@ -129,6 +129,7 @@ export type DocumentCategory =
   | 'generated'
   | 'report'
   | 'declaration'
+  | 'payslip'
 
 export type TemplatePersonRole =
   | 'none'
@@ -205,6 +206,15 @@ export interface CoursePayment {
   paid_on: string
   reference: string
   notes: string
+  /** Dati del cedolino (solo compensi al personale; migrazione 0045). */
+  period?: string | null
+  payslip_label?: string
+  net_amount?: number | null
+  irpef?: number | null
+  social_security?: number | null
+  inail?: number | null
+  document_id?: string | null
+  contract_id?: string | null
   created_at: string
 }
 

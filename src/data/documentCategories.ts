@@ -10,6 +10,7 @@ export const categoryLabels: Record<DocumentCategory, string> = {
   generated: 'Generato da template',
   report: 'Verbale',
   declaration: 'Autodichiarazione',
+  payslip: 'Cedolino',
 }
 
 export const categoryOptions: { value: DocumentCategory; label: string }[] = [
@@ -20,6 +21,7 @@ export const categoryOptions: { value: DocumentCategory; label: string }[] = [
   { value: 'certificate', label: categoryLabels.certificate },
   { value: 'report', label: categoryLabels.report },
   { value: 'declaration', label: categoryLabels.declaration },
+  { value: 'payslip', label: categoryLabels.payslip },
   { value: 'other', label: categoryLabels.other },
   { value: 'generated', label: categoryLabels.generated },
 ]

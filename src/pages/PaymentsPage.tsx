@@ -7,7 +7,13 @@ import { PaymentForm, type PaymentFormTarget } from '../components/PaymentForm'
 import { MigrationNotice } from '../components/DashboardPayments'
 import { fmtDate, formatCourseEdition } from '../lib/format'
 import { euro as money, paymentsTotals, type CoursePaymentSummary } from '../lib/paymentsSummary'
-import { deleteCoursePayment, fetchPaymentsData, type PaymentsData } from '../services/payments'
+import {
+  deleteCoursePayment,
+  fetchPaymentsData,
+  formatPeriod,
+  openPayslip,
+  type PaymentsData,
+} from '../services/payments'
 import { staffRoleSingular } from '../data/personTypes'
 import type { CoursePayment } from '../types/db'
 
@@ -303,12 +309,23 @@ export function PaymentsPage() {
                     </span>
                     <span className="min-w-0 flex-1 text-slate-600">
                       {staffName(row, p)}
+                      {p.period ? ` · cedolino ${formatPeriod(p.period)}${p.payslip_label ? ` ${p.payslip_label}` : ''}` : ''}
+                      {p.net_amount != null ? ` · netto ${money(Number(p.net_amount))}` : ''}
                       {p.reference ? ` · ${p.reference}` : ''}
                       {p.notes ? ` · ${p.notes}` : ''}
                     </span>
                     <span className="font-medium tabular-nums text-slate-800">
                       {money(Number(p.amount))}
                     </span>
+                    {p.document_id && (
+                      <button
+                        type="button"
+                        className="text-xs text-indigo-600 hover:underline"
+                        onClick={() => openPayslip(p.document_id!).catch((err) => setError(String(err)))}
+                      >
+                        Cedolino
+                      </button>
+                    )}
                     <DangerButton onClick={() => handleDelete(p)}>Elimina</DangerButton>
                   </li>
                 ))}
