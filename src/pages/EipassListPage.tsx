@@ -50,6 +50,10 @@ export function EipassListPage() {
   const [importing, setImporting] = useState(false)
   const importRef = useRef<HTMLInputElement>(null)
   const [suggestedNumber, setSuggestedNumber] = useState('')
+  const [lastCreated, setLastCreated] = useState<{
+    candidate: EipassCandidate
+    duplicates: EipassCandidate[]
+  } | null>(null)
   const { search, status: rawStatus, setSearch, setStatus } = useListQuery()
   const status: EipassListStatus | '' = isEipassListStatus(rawStatus) ? rawStatus : ''
 
@@ -101,8 +105,16 @@ export function EipassListPage() {
   }
 
   async function handleCreate(input: EipassCandidateInput) {
-    await createEipassCandidate(input)
+    const created = await createEipassCandidate(input)
+    const taxCode = created.tax_code.trim().toUpperCase()
+    const sameTaxCode = taxCode
+      ? candidates.filter((c) => c.tax_code.trim().toUpperCase() === taxCode)
+      : []
     setCreating(false)
+    // Toglie ricerca e filtri, così il nuovo corsista si vede subito in elenco.
+    setSearch('')
+    setStatus('')
+    setLastCreated({ candidate: created, duplicates: sameTaxCode })
     await reload()
   }
 
@@ -194,7 +206,14 @@ export function EipassListPage() {
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-bold text-slate-800">EIPASS privato</h1>
         {!creating && (
-          <PrimaryButton onClick={() => setCreating(true)}>+ Nuovo corsista</PrimaryButton>
+          <PrimaryButton
+            onClick={() => {
+              setLastCreated(null)
+              setCreating(true)
+            }}
+          >
+            + Nuovo corsista
+          </PrimaryButton>
         )}
       </div>
 
@@ -255,6 +274,47 @@ export function EipassListPage() {
             onSave={handleCreate}
             onCancel={() => setCreating(false)}
           />
+        </div>
+      )}
+
+      {lastCreated && (
+        <div
+          role="status"
+          className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Corsista salvato:{' '}
+              <Link
+                to={`/eipass/${lastCreated.candidate.id}`}
+                className="font-medium text-indigo-700 hover:underline"
+              >
+                {fullName(lastCreated.candidate)}
+              </Link>
+            </span>
+            <button
+              type="button"
+              className="text-xs text-emerald-700 hover:underline"
+              onClick={() => setLastCreated(null)}
+            >
+              Chiudi
+            </button>
+          </div>
+          {lastCreated.duplicates.length > 0 && (
+            <p className="mt-2 text-amber-800">
+              Attenzione: con lo stesso codice fiscale c'era già{' '}
+              {lastCreated.duplicates.map((d, i) => (
+                <span key={d.id}>
+                  {i > 0 && ', '}
+                  <Link to={`/eipass/${d.id}`} className="font-medium text-indigo-700 hover:underline">
+                    {fullName(d)}
+                    {d.purchase_date ? ` (acquisto del ${fmtDate(d.purchase_date)})` : ''}
+                  </Link>
+                </span>
+              ))}
+              . Se è lo stesso acquisto, elimina il doppione dalla sua scheda.
+            </p>
+          )}
         </div>
       )}
 
