@@ -1,7 +1,6 @@
 import {
   budgetBases,
   computeBudget,
-  effectiveContract,
   lineAmount,
   round2,
   type BudgetCharge,
@@ -340,7 +339,6 @@ export function computeInternalBalance(
   const courseRows: CourseBalance[] = []
   const estimatedRevenue: BalanceItem[] = []
   /** Compensi co.co.co. ancora da pagare di chi non ha un contratto registrato, per la stima dei contributi. */
-  const looseCococo: { personId: string | null; amount: number }[] = []
   /** Righe del piano che sono già oneri (es. INAIL): si tolgono dalla stima dei contributi. */
   let plannedCharges = 0
   const formaresOpen: { course: BalanceCourse; amount: number }[] = []
@@ -412,8 +410,8 @@ export function computeInternalBalance(
         if (!l.person_id && /\b(inail|inps|irap)\b/i.test(`${l.payee} ${l.label}`)) plannedCharges += rest
         if (rest > 0) {
           courseCosts.push({ key: l.id, label: name || l.item_code, amount: rest, detail: `${label} · ${l.item_code}`, to })
-          const type = effectiveContract(l)
-          if (type === 'cococo' || type === 'cococo_reduced') looseCococo.push({ personId: l.person_id, amount: rest })
+          // Le righe del piano sono costo totale per l'ente: INPS e INAIL dei co.co.co. sono già
+          // dentro l'importo, quindi non si aggiungono ai contributi stimati.
         }
       }
       const summary = computeBudget({
@@ -512,7 +510,6 @@ export function computeInternalBalance(
       .filter((p) => (isPayslip(p) || (p.person_id && contractPeople.has(p.person_id))) && inYear(paymentDate(p)))
       .map((p) => ({ personId: p.person_id, amount: num(p.amount) })),
     ...(showFuture ? contracts : []),
-    ...(showFuture ? looseCococo : []),
   ]
   const isReduced = (personId: string | null) => Boolean(personId && reduced.has(personId))
   const bases = {

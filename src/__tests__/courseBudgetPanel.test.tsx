@@ -55,7 +55,7 @@ describe('CourseBudgetPanel', () => {
     })
     await act(async () => {})
     const text = el.textContent ?? ''
-    for (const s of ['Preparazione', 'Realizzazione', 'Direzione e controllo interno', '29,46 €/ora', 'Da recuperare', '19.755,87', 'Quote delle persone', 'Oneri stimati', '1.236,68', 'Margine', 'fornitore collegato', 'Fornitori (1)']) {
+    for (const s of ['Preparazione', 'Realizzazione', 'Direzione e controllo interno', '23,88 €/ora', 'lordo € 4.292,98', 'Oneri compresi nelle righe', 'Da recuperare', '19.755,87', 'Quote delle persone', 'Oneri stimati', '1.002,55', 'Da assegnare dopo gli oneri', 'fornitore collegato', 'Fornitori (1)']) {
       expect(text).toContain(s)
     }
   })

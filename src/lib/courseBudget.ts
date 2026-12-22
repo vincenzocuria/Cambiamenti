@@ -432,6 +432,8 @@ export function checkLineCap(
 
 export interface BudgetRow {
   line: CourseBudgetLine
+  /** Lordo al collaboratore (per i co.co.co. è l'importo senza gli oneri dell'ente). */
+  gross: number
   /** Importo a preventivo (sull'approvato). */
   planned: number
   /** Importo attuale: consuntivo sull'erogato se c'è, altrimenti preventivo. */
@@ -485,6 +487,25 @@ export interface ChargeRow {
   charge: BudgetCharge
   base: number
   amount: number
+  /**
+   * true per INPS e INAIL dei co.co.co.: gli importi delle righe sono il costo totale per l'ente,
+   * quindi l'onere è già dentro la riga (lordo al collaboratore + oneri) e non riduce il margine.
+   */
+  included: boolean
+}
+
+/** Oneri compresi nell'importo della riga (costo totale): quelli sui compensi co.co.co. */
+export const isIncludedBase = (base: ChargeBase): boolean => base === 'cococo' || base === 'cococo_reduced'
+
+/** Somma delle aliquote comprese nella riga per il tipo di rapporto (es. 23,35 + 2,09). */
+export function includedRate(charges: BudgetCharge[], contract: ContractType | null): number {
+  if (contract !== 'cococo' && contract !== 'cococo_reduced') return 0
+  return charges.filter((c) => c.active && c.base === contract).reduce((n, c) => n + Number(c.rate), 0)
+}
+
+/** Lordo al collaboratore da un costo totale per l'ente: costo / (1 + aliquote). */
+export function grossFromCost(cost: number, ratePercent: number): number {
+  return ratePercent ? round2((cost * 100) / (100 + ratePercent)) : cost
 }
 
 /** Base di calcolo di un onere sulle righe del piano. */
@@ -505,7 +526,12 @@ export function computeCharges(charges: BudgetCharge[], rows: BudgetRow[], total
     .sort((a, b) => a.sort - b.sort)
     .map((charge) => {
       const base = chargeBase(charge.base, rows, total)
-      return { charge, base, amount: round2((base * Number(charge.rate)) / 100) }
+      if (isIncludedBase(charge.base)) {
+        // base = costo totale delle righe: la quota di questo onere è costo × r / (100 + R)
+        const R = charges.filter((c) => c.active && c.base === charge.base).reduce((n, c) => n + Number(c.rate), 0)
+        return { charge, base, amount: round2((base * Number(charge.rate)) / (100 + R)), included: true }
+      }
+      return { charge, base, amount: round2((base * Number(charge.rate)) / 100), included: false }
     })
 }
 
@@ -543,7 +569,10 @@ export interface BudgetSummary {
   residual: number
   /** Oneri stimati a carico dell'ente. */
   charges: ChargeRow[]
+  /** Oneri fuori dalle righe (IRAP…): riducono il margine. */
   chargesTotal: number
+  /** Oneri già compresi negli importi delle righe (INPS e INAIL dei co.co.co.). */
+  includedTotal: number
   /** Totale meno righe meno oneri: quello che resta a Cambia-Menti. */
   margin: number | null
   people: PersonSummary[]
@@ -566,6 +595,7 @@ export function computeBudget(input: BudgetInput): BudgetSummary {
   const rows: BudgetRow[] = sorted.map((line) => {
     const amount = lineAmount(line, total, bases.ratio)
     const planned = lineAmount(line, bases.planned, 1)
+    const gross = grossFromCost(amount, includedRate(input.charges ?? [], effectiveContract(line)))
     const linked = payments.filter((p) => p.budget_line_id === line.id)
     const paid = sumBy(linked, (p) => Number(p.amount))
     return {
@@ -573,7 +603,9 @@ export function computeBudget(input: BudgetInput): BudgetSummary {
       planned,
       amount,
       percent: line.percent != null ? Number(line.percent) : percentOf(amount, total),
-      check: checkLineCap(line, amount, caps, line.person_id ? (bands[line.person_id] ?? null) : null, program),
+      gross,
+      // I massimali sono al lordo IRPEF e al netto dei contributi a carico del committente
+      check: checkLineCap(line, gross, caps, line.person_id ? (bands[line.person_id] ?? null) : null, program),
       payments: linked,
       paid,
       residual: round2(amount - paid),
@@ -670,8 +702,20 @@ export function computeBudget(input: BudgetInput): BudgetSummary {
   }
 
   const charges = computeCharges(input.charges ?? [], rows, total)
-  const chargesTotal = sumBy(charges, (c) => c.amount)
+  const chargesTotal = sumBy(
+    charges.filter((c) => !c.included),
+    (c) => c.amount,
+  )
+  const includedTotal = sumBy(
+    charges.filter((c) => c.included),
+    (c) => c.amount,
+  )
   const noContract = rows.filter((r) => r.line.person_id && !effectiveContract(r.line)).length
+  if (total != null && charges.length && chargesTotal > 0.005 && total - assigned - chargesTotal < -0.005) {
+    warnings.push(
+      `Entra 100 esce 100: gli oneri fuori dalle righe (${formatEuro(chargesTotal)} €, es. IRAP) non sono coperti. Riduci le righe o prevedi la quota nel piano.`,
+    )
+  }
   if (noContract && charges.length) {
     warnings.push(
       `${noContract} ${noContract === 1 ? 'riga con persona non ha' : 'righe con persona non hanno'} il tipo di rapporto: i loro oneri non sono stimati.`,
@@ -701,6 +745,7 @@ export function computeBudget(input: BudgetInput): BudgetSummary {
     residual: round2(assigned - paid),
     charges,
     chargesTotal,
+    includedTotal,
     margin: total == null ? null : round2(total - assigned - chargesTotal),
     people,
     unlinked,
@@ -890,7 +935,7 @@ export function budgetExportRows(
   for (const c of summary.charges) {
     rows.push([
       '',
-      `Onere stimato: ${c.charge.label}${c.charge.to_confirm ? ' (da confermare)' : ''}`,
+      `Onere stimato${c.included ? ' (compreso nelle righe)' : ''}: ${c.charge.label}${c.charge.to_confirm ? ' (da confermare)' : ''}`,
       '',
       '',
       c.charge.rate.toFixed(2).replace('.', ','),
