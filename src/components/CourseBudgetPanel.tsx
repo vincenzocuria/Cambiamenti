@@ -567,6 +567,15 @@ function LineRow({
                   </option>
                 ))}
               </select>
+              {!line.person_id && (
+                <input
+                  className={`${smallInput} mt-1 w-48`}
+                  value={payee}
+                  placeholder="o nome (se non in anagrafica)"
+                  onChange={(e) => setPayee(e.target.value)}
+                  onBlur={() => payee !== line.payee && onChange({ payee })}
+                />
+              )}
               {showBand && line.person_id && (
                 <select
                   className={`${smallInput} mt-1 w-28`}
