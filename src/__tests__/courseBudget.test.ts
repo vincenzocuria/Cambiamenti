@@ -111,6 +111,20 @@ describe('piano finanziario', () => {
     )
   })
 
+  it('controlla il massimale sul lordo del co.co.co., senza gli oneri dell’ente', () => {
+    const inps = { id: 'a', code: 'inps_gs', label: 'INPS', rate: 23.3533, base: 'cococo' as const, to_confirm: false, source: '', active: true, sort: 1 }
+    const s = computeBudget({
+      ...base,
+      total: 10000,
+      lines: [line({ item_code: 'B.2.5', person_id: 'm', figure: 'tutor', amount: 3500, hours: 100, contract_type: 'cococo' })],
+      charges: [inps],
+      bands: {},
+    })
+    // 3.500 di costo → 2.837,40 lordi → 28,37 €/ora, sotto i 30
+    expect(s.rows[0].check.status).toBe('ok')
+    expect(s.rows[0].check.rate).toBe(28.37)
+  })
+
   it('preferisce i massimali dell’avviso a quelli generali', () => {
     const own: RateCap = { ...caps[3], id: 'x', program: 'GOL', max_amount: 25 }
     expect(findCap([...caps, own], 'tutor', 'hour', null, 'GOL')?.max_amount).toBe(25)
@@ -199,13 +213,16 @@ describe('piano finanziario', () => {
       line({ item_code: 'B.4.1', person_id: 'giordano', figure: 'director', amount: 1000 }),
     ]
     const s = computeBudget({ ...base, total: 10000, lines, charges, bands: {} })
-    expect(s.charges.map((c) => [c.charge.code, c.base, c.amount])).toEqual([
-      ['inps_gs', 3000, 700.6],
-      ['inps_r', 1000, 160],
-      ['irap', 8000, 312],
+    // co.co.co.: importo = costo totale, l'onere è dentro la riga (3000 × 23,3533 / 123,3533)
+    expect(s.charges.map((c) => [c.charge.code, c.base, c.amount, c.included])).toEqual([
+      ['inps_gs', 3000, 567.96, true],
+      ['inps_r', 1000, 137.93, true],
+      ['irap', 8000, 312, false],
     ])
-    expect(s.chargesTotal).toBe(1172.6)
-    expect(s.margin).toBe(1827.4)
+    expect(s.includedTotal).toBe(705.89)
+    expect(s.chargesTotal).toBe(312)
+    expect(s.margin).toBe(2688)
+    expect(s.rows.find((r) => r.line.person_id === 'manuel')?.gross).toBe(2432.04)
     expect(s.warnings.some((w) => w.includes('tipo di rapporto'))).toBe(true)
   })
 

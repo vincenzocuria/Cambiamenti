@@ -130,6 +130,24 @@ describe('computeInternalBalance', () => {
     expect(b.warnings.some((w) => w.key === 'link-l1')).toBe(true)
   })
 
+  it('non aggiunge INPS e INAIL alle righe co.co.co. del piano (sono costo totale)', () => {
+    const b = computeInternalBalance(
+      base({
+        courses: [course('c1')],
+        invoices: [invoice({ id: 'saldo', direction: 'out', taxable: 1000, total: 1000 })],
+        invoiceCourses: [{ invoice_id: 'saldo', course_id: 'c1', kind: 'balance', amount: 1000 }],
+        budgets: [{ course_id: 'c1', approved_amount: 1000, total_amount: 1000 }],
+        budgetLines: [line({ id: 'l1', item_code: 'B.2.5', person_id: 'p1', contract_type: 'cococo', figure: 'tutor', amount: 600 })],
+        people: { p1: 'Rossi Anna' },
+        charges: [charge('inps', 20, 'cococo')],
+      }),
+      null,
+      TODAY,
+    )
+    expect(b.estimated.charges.find((c) => c.key === 'contributions')).toBeUndefined()
+    expect(b.courses[0]).toMatchObject({ costs: 600, charges: 0, margin: 400 })
+  })
+
   it('stima il 7% FormAres solo per i corsi senza la fattura, anche se ne copre due', () => {
     const ids = ['c1', 'c2', 'c3', 'c4']
     const amounts = [25849.8, 21616.5, 21804.6, 10000]

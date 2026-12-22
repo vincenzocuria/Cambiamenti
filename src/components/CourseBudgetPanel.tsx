@@ -462,9 +462,10 @@ function HeaderCard({
       </div>
       {summary.charges.length > 0 && (
         <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-3 lg:grid-cols-6">
-          <Stat label="Oneri stimati di Cambia-Menti" value={euro(summary.chargesTotal)} />
+          <Stat label="Oneri compresi nelle righe (INPS, INAIL)" value={euro(summary.includedTotal)} />
+          <Stat label="Oneri fuori dalle righe (IRAP…)" value={euro(summary.chargesTotal)} />
           <Stat
-            label="Margine dopo righe e oneri"
+            label="Da assegnare dopo gli oneri"
             value={summary.margin == null ? '—' : euro(summary.margin)}
             tone={summary.margin != null && summary.margin < -0.005 ? 'warn' : undefined}
           />
@@ -728,6 +729,11 @@ function LineRow({
             }}
           />
           <div className="mt-1 text-xs font-medium text-slate-700">{euro(row.amount)}</div>
+          {Math.abs(row.gross - row.amount) >= 0.01 && (
+            <div className="text-xs text-slate-500" title="Costo totale meno INPS e INAIL a carico dell'ente">
+              lordo {euro(row.gross)}
+            </div>
+          )}
           {Math.abs(row.planned - row.amount) >= 0.01 && (
             <div className="text-xs text-slate-400">prev. {euro(row.planned)}</div>
           )}
@@ -1167,8 +1173,9 @@ function ChargesCard({
     <div className="rounded-2xl border border-slate-200 bg-white p-4 text-sm shadow-sm sm:p-5">
       <h4 className="font-semibold text-slate-800">Oneri stimati a carico di Cambia-Menti</h4>
       <p className="mt-1 text-xs text-slate-500">
-        La quota da trattenere: si calcola dal tipo di rapporto di ogni riga. Le aliquote si cambiano qui e valgono per
-        tutti i corsi; quelle «da confermare» vanno verificate col commercialista o il consulente del lavoro.
+        Gli importi delle righe sono costo totale per l’ente: per i co.co.co. INPS e INAIL sono già dentro la riga (si
+        vede il lordo al collaboratore), mentre IRAP e gli altri oneri vanno coperti dentro il 100%. Le aliquote valgono
+        per tutti i corsi; quelle «da confermare» vanno verificate col commercialista o il consulente del lavoro.
       </p>
       <table className="mt-3 w-full min-w-[40rem] text-sm">
         <thead>
@@ -1186,9 +1193,9 @@ function ChargesCard({
           ))}
           <tr>
             <td className="py-2 pr-3 font-semibold text-slate-800" colSpan={4}>
-              Totale oneri stimati
+              Totale oneri stimati (di cui compresi nelle righe {euro(summary.includedTotal)})
             </td>
-            <td className="py-2 pr-3 text-right font-semibold">{euro(summary.chargesTotal)}</td>
+            <td className="py-2 pr-3 text-right font-semibold">{euro(summary.chargesTotal + summary.includedTotal)}</td>
           </tr>
         </tbody>
       </table>
@@ -1240,7 +1247,10 @@ function ChargeLine({
         />{' '}
         %
       </td>
-      <td className="py-2 pr-3 text-xs text-slate-500">{CHARGE_BASE_LABELS[charge.base]}</td>
+      <td className="py-2 pr-3 text-xs text-slate-500">
+        {CHARGE_BASE_LABELS[charge.base]}
+        {row.included && <div className="text-emerald-700">compreso nelle righe</div>}
+      </td>
       <td className="py-2 pr-3 text-right">{euro(row.base)}</td>
       <td className="py-2 pr-3 text-right">{euro(row.amount)}</td>
     </tr>
