@@ -40,6 +40,7 @@ const groups: NavGroup[] = [
       { to: '/contratti', label: 'Contratti', icon: 'contracts' },
       { to: '/pagamenti', label: 'Pagamenti', icon: 'payments' },
       { to: '/fatturazione', label: 'Fatturazione', icon: 'invoices' },
+      { to: '/bilancio', label: 'Bilancio interno', icon: 'balance', adminOnly: true },
       { to: '/template', label: 'Template', icon: 'templates' },
       { to: '/utenti', label: 'Utenti', icon: 'users', adminOnly: true },
     ],

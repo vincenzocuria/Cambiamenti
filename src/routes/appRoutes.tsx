@@ -19,6 +19,7 @@ import { EipassDetailPage } from '../pages/EipassDetailPage'
 import { InvoicesPage } from '../pages/InvoicesPage'
 import { InvoiceDetailPage } from '../pages/InvoiceDetailPage'
 import { PaymentsPage } from '../pages/PaymentsPage'
+import { InternalBalancePage } from '../pages/InternalBalancePage'
 import { MailPage } from '../pages/MailPage'
 import { ProposalsPage } from '../pages/ProposalsPage'
 import { TodosPage } from '../pages/TodosPage'
@@ -62,6 +63,7 @@ export function AppRoutes() {
       <Route path="/eipass" element={page(<EipassListPage />)} />
       <Route path="/eipass/:id" element={page(<EipassDetailPage />)} />
       <Route path="/pagamenti" element={page(<PaymentsPage />)} />
+      <Route path="/bilancio" element={page(<InternalBalancePage />, true)} />
       <Route path="/posta" element={page(<MailPage />)} />
       <Route path="/protocollo" element={page(<ProtocolPage />)} />
       <Route path="/contratti" element={page(<ContractsPage />)} />
