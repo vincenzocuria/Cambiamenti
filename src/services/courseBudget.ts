@@ -3,8 +3,10 @@ import {
   linesFromTemplate,
   paymentRoleFor,
   toTemplate,
+  type BudgetCharge,
   type BudgetPayment,
   type BudgetTemplate,
+  type Supplier,
   type CourseBudget,
   type CourseBudgetLine,
   type CourseBudgetShare,
@@ -23,8 +25,22 @@ export interface CourseBudgetData {
   /** Compensi con mese di competenza delle persone del piano, su tutti i corsi (controllo co.co.co.). */
   monthlyPayments: Pick<BudgetPayment, 'person_id' | 'amount' | 'period'>[]
   bands: Record<string, PayBand | null>
+  suppliers: Supplier[]
+  charges: BudgetCharge[]
+  /** Fatture ricevute (passive), per collegarle alle righe dei fornitori. */
+  invoices: PassiveInvoice[]
   /** false se la migrazione 0046 non è ancora applicata. */
   enabled: boolean
+}
+
+export interface PassiveInvoice {
+  id: string
+  number: string
+  invoice_date: string | null
+  counterpart_name: string
+  counterpart_vat: string
+  total: number | null
+  paid_at: string | null
 }
 
 const num = (v: unknown): number | null => (v == null || v === '' ? null : Number(v))
@@ -57,6 +73,9 @@ export async function loadCourseBudget(courseId: string): Promise<CourseBudgetDa
       payments: [],
       monthlyPayments: [],
       bands: {},
+      suppliers: [],
+      charges: [],
+      invoices: [],
       enabled: false,
     }
   }
@@ -90,6 +109,18 @@ export async function loadCourseBudget(courseId: string): Promise<CourseBudgetDa
     }))
   }
 
+  // Fornitori, oneri e fatture passive (migrazione 0047): se mancano si va avanti senza
+  const [supRes, chargeRes, invRes] = await Promise.all([
+    supabase.from('suppliers').select('*').order('name'),
+    supabase.from('budget_charges').select('*').order('sort'),
+    supabase
+      .from('invoices')
+      .select('id, number, invoice_date, counterpart_name, counterpart_vat, total, paid_at')
+      .eq('direction', 'in')
+      .order('invoice_date', { ascending: false })
+      .limit(500),
+  ])
+
   const budget = budgetRes.data as CourseBudget | null
   return {
     budget: budget
@@ -102,6 +133,13 @@ export async function loadCourseBudget(courseId: string): Promise<CourseBudgetDa
     payments: ((payRes.data ?? []) as BudgetPayment[]).map((p) => ({ ...p, amount: Number(p.amount) })),
     monthlyPayments,
     bands,
+    suppliers: supRes.error ? [] : ((supRes.data ?? []) as Supplier[]),
+    charges: chargeRes.error
+      ? []
+      : ((chargeRes.data ?? []) as BudgetCharge[]).map((c) => ({ ...c, rate: Number(c.rate) })),
+    invoices: invRes.error
+      ? []
+      : ((invRes.data ?? []) as PassiveInvoice[]).map((i) => ({ ...i, total: num(i.total) })),
     enabled: true,
   }
 }
@@ -229,5 +267,31 @@ export async function addProgramCap(cap: Omit<RateCap, 'id'>): Promise<void> {
 
 export async function deleteRateCap(id: string): Promise<void> {
   const { error } = await supabase.from('rate_caps').delete().eq('id', id)
+  if (error) throw error
+}
+
+export type SupplierInput = Omit<Supplier, 'id' | 'created_at'>
+
+export async function createSupplier(input: SupplierInput): Promise<Supplier> {
+  const { data, error } = await supabase.from('suppliers').insert(input).select().single()
+  if (error) throw error
+  return data as Supplier
+}
+
+export async function updateSupplier(id: string, patch: Partial<SupplierInput>): Promise<void> {
+  const { error } = await supabase.from('suppliers').update(patch).eq('id', id)
+  if (error) throw error
+}
+
+export async function deleteSupplier(id: string): Promise<void> {
+  const { error } = await supabase.from('suppliers').delete().eq('id', id)
+  if (error) throw error
+}
+
+export async function updateBudgetCharge(
+  id: string,
+  patch: Partial<Pick<BudgetCharge, 'rate' | 'active' | 'to_confirm'>>,
+): Promise<void> {
+  const { error } = await supabase.from('budget_charges').update(patch).eq('id', id)
   if (error) throw error
 }

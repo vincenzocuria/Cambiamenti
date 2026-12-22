@@ -185,6 +185,39 @@ describe('piano finanziario', () => {
     expect(over).toEqual([{ personId: 'manuel', period: '2026-11', total: 1400, cap: 1200, capLabel: 'fascia C' }])
   })
 
+  it('oneri stimati dal tipo di rapporto e margine', () => {
+    const charges = [
+      { id: 'a', code: 'inps_gs', label: 'INPS', rate: 23.3533, base: 'cococo' as const, to_confirm: false, source: '', active: true, sort: 1 },
+      { id: 'b', code: 'inps_r', label: 'INPS rid.', rate: 16, base: 'cococo_reduced' as const, to_confirm: false, source: '', active: true, sort: 2 },
+      { id: 'c', code: 'irap', label: 'IRAP', rate: 3.9, base: 'irap' as const, to_confirm: true, source: '', active: true, sort: 3 },
+      { id: 'd', code: 'off', label: 'Spento', rate: 50, base: 'total' as const, to_confirm: true, source: '', active: false, sort: 4 },
+    ]
+    const lines = [
+      line({ item_code: 'B.2.5', person_id: 'manuel', figure: 'tutor', amount: 3000, contract_type: 'cococo' }),
+      line({ item_code: 'B.1.6', person_id: 'curia', figure: 'other', amount: 1000, contract_type: 'cococo_reduced' }),
+      line({ item_code: 'B.2.8', payee: 'Noleggio PC', figure: 'supplier', amount: 2000 }),
+      line({ item_code: 'B.4.1', person_id: 'giordano', figure: 'director', amount: 1000 }),
+    ]
+    const s = computeBudget({ ...base, total: 10000, lines, charges, bands: {} })
+    expect(s.charges.map((c) => [c.charge.code, c.base, c.amount])).toEqual([
+      ['inps_gs', 3000, 700.6],
+      ['inps_r', 1000, 160],
+      ['irap', 8000, 312],
+    ])
+    expect(s.chargesTotal).toBe(1172.6)
+    expect(s.margin).toBe(1827.4)
+    expect(s.warnings.some((w) => w.includes('tipo di rapporto'))).toBe(true)
+  })
+
+  it('segnala il fornitore collegato', () => {
+    const s = computeBudget({
+      ...base,
+      lines: [line({ item_code: 'B.2.8', figure: 'supplier', supplier_id: 's1', amount: 500 })],
+      suppliers: [{ id: 's1', name: 'Multimedia Services', vat_number: '', tax_code: '', email: '', related_party: true, notes: '', created_at: '' }],
+    })
+    expect(s.warnings.some((w) => w.includes('fornitore collegato'))).toBe(true)
+  })
+
   it('modelli: senza persone e riapplicati a un altro corso', () => {
     const tpl = toTemplate(ed1, [{ course_id: 'c1', person_id: 'curia', percent: 10, notes: '' }], false)
     expect(tpl.lines).toHaveLength(14)

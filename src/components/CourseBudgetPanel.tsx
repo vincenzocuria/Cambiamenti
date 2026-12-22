@@ -6,6 +6,8 @@ import { fmtDate, fullName } from '../lib/format'
 import { exportExcel } from '../lib/exportExcel'
 import {
   CAP_FIGURE_LABELS,
+  CHARGE_BASE_LABELS,
+  CONTRACT_LABELS,
   COST_ITEMS,
   COST_MACROS,
   DEFAULT_ITEM_FOR_FIGURE,
@@ -18,7 +20,11 @@ import {
   figureHasBands,
   figureUnit,
   macroOf,
+  type BudgetCharge,
   type BudgetFigure,
+  type ChargeRow,
+  type ContractType,
+  type Supplier,
   type BudgetRow,
   type BudgetSummary,
   type CourseBudgetLine,
@@ -28,6 +34,12 @@ import {
 import {
   addBudgetLine,
   addProgramCap,
+  createSupplier,
+  deleteSupplier,
+  updateBudgetCharge,
+  updateSupplier,
+  type PassiveInvoice,
+  type SupplierInput,
   applyBudgetTemplate,
   createLinePayment,
   deleteBudgetLine,
@@ -127,6 +139,8 @@ export function CourseBudgetPanel({
             bands: data.bands,
             payments: data.payments,
             durationHours: course.duration_hours,
+            charges: data.charges,
+            suppliers: data.suppliers,
           })
         : null,
     [data, approved, total, program, course.duration_hours],
@@ -179,7 +193,11 @@ export function CourseBudgetPanel({
     )
 
   const exportXls = () => {
-    const { headers, rows } = budgetExportRows(summary, nameOf)
+    const { headers, rows } = budgetExportRows(
+      summary,
+      nameOf,
+      (id) => data.suppliers.find((x) => x.id === id)?.name ?? '',
+    )
     exportExcel({ title: `Piano finanziario (uso interno) ${course.name} ${course.edition}`.trim(), headers, rows })
   }
 
@@ -269,9 +287,11 @@ export function CourseBudgetPanel({
                 <tbody>
                   {rows.map((r) => (
                     <LineRow
-                      key={`${r.line.id}${r.line.percent}${r.line.amount}${r.line.person_id}${r.line.figure}${r.line.hours}${r.line.days}${r.line.item_code}`}
+                      key={`${r.line.id}${r.line.percent}${r.line.amount}${r.line.person_id}${r.line.figure}${r.line.hours}${r.line.days}${r.line.item_code}${r.line.supplier_id}`}
                       row={r}
                       people={people}
+                      suppliers={data.suppliers}
+                      invoices={data.invoices}
                       band={r.line.person_id ? (data.bands[r.line.person_id] ?? null) : null}
                       showBand={figureHasBands(data.caps, r.line.figure)}
                       busy={busy}
@@ -326,6 +346,24 @@ export function CourseBudgetPanel({
           </ul>
         </div>
       )}
+
+      <ChargesCard
+        summary={summary}
+        busy={busy}
+        onUpdate={(id, patch) => run(() => updateBudgetCharge(id, patch))}
+      />
+
+      <SuppliersCard
+        suppliers={data.suppliers}
+        busy={busy}
+        onCreate={(input) => run(async () => void (await createSupplier(input)))}
+        onUpdate={(id, patch) => run(() => updateSupplier(id, patch))}
+        onDelete={(id) => {
+          if (window.confirm('Eliminare questo fornitore? Le righe che lo usano restano, senza fornitore.')) {
+            void run(() => deleteSupplier(id))
+          }
+        }}
+      />
 
       <CapsCard
         caps={data.caps}
@@ -422,6 +460,16 @@ function HeaderCard({
         <Stat label="Pagato" value={euro(summary.paid)} />
         <Stat label="Residuo da pagare" value={euro(summary.residual)} />
       </div>
+      {summary.charges.length > 0 && (
+        <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-3 lg:grid-cols-6">
+          <Stat label="Oneri stimati di Cambia-Menti" value={euro(summary.chargesTotal)} />
+          <Stat
+            label="Margine dopo righe e oneri"
+            value={summary.margin == null ? '—' : euro(summary.margin)}
+            tone={summary.margin != null && summary.margin < -0.005 ? 'warn' : undefined}
+          />
+        </div>
+      )}
 
       <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex flex-wrap items-end gap-2">
@@ -482,6 +530,8 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'ok
 function LineRow({
   row,
   people,
+  suppliers,
+  invoices,
   band,
   showBand,
   busy,
@@ -496,6 +546,8 @@ function LineRow({
 }: {
   row: BudgetRow
   people: Person[]
+  suppliers: Supplier[]
+  invoices: PassiveInvoice[]
   band: PayBand | null
   showBand: boolean
   busy: boolean
@@ -592,13 +644,33 @@ function LineRow({
               )}
             </>
           ) : (
-            <input
-              className={`${smallInput} w-48`}
-              value={payee}
-              placeholder="Fornitore o costo"
-              onChange={(e) => setPayee(e.target.value)}
-              onBlur={() => payee !== line.payee && onChange({ payee })}
-            />
+            <>
+              {line.figure === 'supplier' && (
+                <select
+                  className={`${smallInput} mb-1 w-48`}
+                  value={line.supplier_id ?? ''}
+                  disabled={busy}
+                  onChange={(e) => onChange({ supplier_id: e.target.value || null })}
+                >
+                  <option value="">— fornitore —</option>
+                  {suppliers.map((sup) => (
+                    <option key={sup.id} value={sup.id}>
+                      {sup.name}
+                      {sup.related_party ? ' (collegato)' : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {!line.supplier_id && (
+                <input
+                  className={`${smallInput} w-48`}
+                  value={payee}
+                  placeholder={line.figure === 'supplier' ? 'o nome libero' : 'Costo (es. INAIL)'}
+                  onChange={(e) => setPayee(e.target.value)}
+                  onBlur={() => payee !== line.payee && onChange({ payee })}
+                />
+              )}
+            </>
           )}
         </td>
         <td className="px-3 py-2">
@@ -614,6 +686,20 @@ function LineRow({
             {FIGURES.map((f) => (
               <option key={f} value={f}>
                 {FIGURE_LABELS[f]}
+              </option>
+            ))}
+          </select>
+          <select
+            className={`${smallInput} mt-1 w-40`}
+            value={line.contract_type ?? ''}
+            disabled={busy}
+            onChange={(e) => onChange({ contract_type: (e.target.value || null) as ContractType | null })}
+            title="Tipo di rapporto, per stimare gli oneri"
+          >
+            <option value="">{isPerson ? 'Rapporto?' : 'Fattura (predefinito)'}</option>
+            {(Object.keys(CONTRACT_LABELS) as ContractType[]).map((c) => (
+              <option key={c} value={c}>
+                {CONTRACT_LABELS[c]}
               </option>
             ))}
           </select>
@@ -680,6 +766,15 @@ function LineRow({
       {paymentsOpen && (
         <tr className="border-b border-slate-100 bg-slate-50">
           <td colSpan={10} className="px-3 py-3">
+            {!isPerson && (
+              <InvoiceLink
+                line={line}
+                supplier={suppliers.find((x) => x.id === line.supplier_id) ?? null}
+                invoices={invoices}
+                busy={busy}
+                onChange={(invoice_id) => onChange({ invoice_id })}
+              />
+            )}
             <LinePayments row={row} unlinked={unlinked} busy={busy} onAdd={onAddPayment} onLink={onLink} />
           </td>
         </tr>
@@ -997,5 +1092,239 @@ function CapRow({
         )}
       </td>
     </tr>
+  )
+}
+
+function InvoiceLink({
+  line,
+  supplier,
+  invoices,
+  busy,
+  onChange,
+}: {
+  line: CourseBudgetLine
+  supplier: Supplier | null
+  invoices: PassiveInvoice[]
+  busy: boolean
+  onChange: (invoiceId: string | null) => void
+}) {
+  const linked = invoices.find((i) => i.id === line.invoice_id) ?? null
+  const vat = supplier?.vat_number.replace(/\D/g, '') ?? ''
+  const options = vat ? invoices.filter((i) => i.counterpart_vat.replace(/\D/g, '').endsWith(vat)) : invoices
+  const label = (i: PassiveInvoice) =>
+    `${i.number} del ${fmtDate(i.invoice_date)} · ${i.counterpart_name} · ${i.total == null ? '' : euro(i.total)}`
+  return (
+    <div className="mb-3 text-sm">
+      <span className="mr-2 text-xs font-medium text-slate-500">Fattura del fornitore:</span>
+      {linked ? (
+        <span className="text-slate-700">
+          {label(linked)} {linked.paid_at ? `· pagata il ${fmtDate(linked.paid_at)}` : '· da pagare'}{' '}
+          <button
+            type="button"
+            className="text-xs text-slate-500 hover:text-red-600 hover:underline"
+            disabled={busy}
+            onClick={() => onChange(null)}
+          >
+            scollega
+          </button>
+        </span>
+      ) : (
+        <select
+          className={`${smallInput} inline-block w-auto max-w-md`}
+          value=""
+          disabled={busy || !options.length}
+          onChange={(e) => e.target.value && onChange(e.target.value)}
+        >
+          <option value="">
+            {options.length
+              ? vat
+                ? 'Collega una fattura ricevuta da questo fornitore…'
+                : 'Collega una fattura ricevuta…'
+              : 'Nessuna fattura ricevuta trovata'}
+          </option>
+          {options.map((i) => (
+            <option key={i.id} value={i.id}>
+              {label(i)}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  )
+}
+
+function ChargesCard({
+  summary,
+  busy,
+  onUpdate,
+}: {
+  summary: BudgetSummary
+  busy: boolean
+  onUpdate: (id: string, patch: Partial<Pick<BudgetCharge, 'rate' | 'active' | 'to_confirm'>>) => void
+}) {
+  if (!summary.charges.length) return null
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 text-sm shadow-sm sm:p-5">
+      <h4 className="font-semibold text-slate-800">Oneri stimati a carico di Cambia-Menti</h4>
+      <p className="mt-1 text-xs text-slate-500">
+        La quota da trattenere: si calcola dal tipo di rapporto di ogni riga. Le aliquote si cambiano qui e valgono per
+        tutti i corsi; quelle «da confermare» vanno verificate col commercialista o il consulente del lavoro.
+      </p>
+      <table className="mt-3 w-full min-w-[40rem] text-sm">
+        <thead>
+          <tr className="border-b border-slate-100 text-left text-xs text-slate-500">
+            <th className="py-2 pr-3">Onere</th>
+            <th className="py-2 pr-3">Aliquota</th>
+            <th className="py-2 pr-3">Su</th>
+            <th className="py-2 pr-3 text-right">Base</th>
+            <th className="py-2 pr-3 text-right">Importo</th>
+          </tr>
+        </thead>
+        <tbody>
+          {summary.charges.map((c) => (
+            <ChargeLine key={`${c.charge.id}${c.charge.rate}${c.charge.to_confirm}`} row={c} busy={busy} onUpdate={onUpdate} />
+          ))}
+          <tr>
+            <td className="py-2 pr-3 font-semibold text-slate-800" colSpan={4}>
+              Totale oneri stimati
+            </td>
+            <td className="py-2 pr-3 text-right font-semibold">{euro(summary.chargesTotal)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function ChargeLine({
+  row,
+  busy,
+  onUpdate,
+}: {
+  row: ChargeRow
+  busy: boolean
+  onUpdate: (id: string, patch: Partial<Pick<BudgetCharge, 'rate' | 'active' | 'to_confirm'>>) => void
+}) {
+  const { charge } = row
+  const [rate, setRate] = useState(numText(charge.rate))
+  return (
+    <tr className="border-b border-slate-100 align-top">
+      <td className="py-2 pr-3">
+        <div className="font-medium text-slate-800">
+          {charge.label}{' '}
+          {charge.to_confirm ? (
+            <button
+              type="button"
+              className="rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-100"
+              title="Segna come confermata"
+              disabled={busy}
+              onClick={() => onUpdate(charge.id, { to_confirm: false })}
+            >
+              da confermare
+            </button>
+          ) : (
+            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-700">confermata</span>
+          )}
+        </div>
+        {charge.source && <div className="mt-0.5 text-xs text-slate-500">{charge.source}</div>}
+      </td>
+      <td className="py-2 pr-3">
+        <input
+          className={`${smallInput} w-20`}
+          value={rate}
+          onChange={(e) => setRate(e.target.value)}
+          onBlur={() => {
+            const v = parseNum(rate)
+            if (v != null && v !== charge.rate) onUpdate(charge.id, { rate: v })
+          }}
+        />{' '}
+        %
+      </td>
+      <td className="py-2 pr-3 text-xs text-slate-500">{CHARGE_BASE_LABELS[charge.base]}</td>
+      <td className="py-2 pr-3 text-right">{euro(row.base)}</td>
+      <td className="py-2 pr-3 text-right">{euro(row.amount)}</td>
+    </tr>
+  )
+}
+
+const EMPTY_SUPPLIER: SupplierInput = { name: '', vat_number: '', tax_code: '', email: '', related_party: false, notes: '' }
+
+function SuppliersCard({
+  suppliers,
+  busy,
+  onCreate,
+  onUpdate,
+  onDelete,
+}: {
+  suppliers: Supplier[]
+  busy: boolean
+  onCreate: (input: SupplierInput) => void
+  onUpdate: (id: string, patch: Partial<SupplierInput>) => void
+  onDelete: (id: string) => void
+}) {
+  const [draft, setDraft] = useState<SupplierInput>(EMPTY_SUPPLIER)
+  return (
+    <details className="rounded-2xl border border-slate-200 bg-white p-4 text-sm shadow-sm sm:p-5">
+      <summary className="cursor-pointer font-semibold text-slate-800">Fornitori ({suppliers.length})</summary>
+      <p className="mt-2 text-xs text-slate-500">
+        Società che fatturano servizi o noleggi sul corso (es. noleggio PC in B.2.8). Segna «collegato» se è di soci,
+        amministratori o loro familiari: il piano lo ricorda sulla riga. La fattura ricevuta si collega dalla riga, in
+        «Pagamenti».
+      </p>
+      {suppliers.length > 0 && (
+        <ul className="mt-3 divide-y divide-slate-100">
+          {suppliers.map((sup) => (
+            <li key={sup.id} className="flex flex-wrap items-center gap-3 py-2">
+              <span className="font-medium text-slate-800">{sup.name}</span>
+              {sup.vat_number && <span className="text-xs text-slate-500">P.IVA {sup.vat_number}</span>}
+              <label className="flex items-center gap-1 text-xs text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={sup.related_party}
+                  disabled={busy}
+                  onChange={(e) => onUpdate(sup.id, { related_party: e.target.checked })}
+                />
+                collegato
+              </label>
+              <DangerButton size="sm" disabled={busy} onClick={() => onDelete(sup.id)}>
+                ✕
+              </DangerButton>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <input
+          className={`${smallInput} w-56`}
+          value={draft.name}
+          placeholder="Ragione sociale"
+          onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+        />
+        <input
+          className={`${smallInput} w-36`}
+          value={draft.vat_number}
+          placeholder="Partita IVA"
+          onChange={(e) => setDraft({ ...draft, vat_number: e.target.value })}
+        />
+        <label className="flex items-center gap-1 pb-1 text-xs text-slate-600">
+          <input
+            type="checkbox"
+            checked={draft.related_party}
+            onChange={(e) => setDraft({ ...draft, related_party: e.target.checked })}
+          />
+          collegato
+        </label>
+        <SecondaryButton
+          size="sm"
+          disabled={busy || !draft.name.trim()}
+          onClick={() => {
+            onCreate({ ...draft, name: draft.name.trim(), vat_number: draft.vat_number.trim() })
+            setDraft(EMPTY_SUPPLIER)
+          }}
+        >
+          Aggiungi fornitore
+        </SecondaryButton>
+      </div>
+    </details>
   )
 }
