@@ -43,6 +43,7 @@ import { FadAttendancePanel } from '../components/FadAttendancePanel'
 import { CourseQualityPanel } from '../components/quality/CourseQualityPanel'
 import { CourseIterPanel, type IterBaseFacts } from '../components/CourseIterPanel'
 import type { IterAction } from '../lib/courseIter'
+import { CourseBudgetPanel, type BudgetBadge } from '../components/CourseBudgetPanel'
 
 const genRoles: { type: PersonType; label: string }[] = [
   { type: 'teacher', label: 'Docente' },
@@ -70,6 +71,7 @@ const SECTIONS = [
   { id: 'alunni', label: 'Alunni' },
   { id: 'documenti', label: 'Documenti' },
   { id: 'verbali', label: 'Verbali' },
+  { id: 'piano', label: 'Piano finanziario' },
   { id: 'fatture', label: 'Fatture' },
   { id: 'genera', label: 'Genera' },
   { id: 'fad', label: 'FAD' },
@@ -138,6 +140,7 @@ export function CourseDetailPage() {
   })
   const [docs, setDocs] = useState<DocumentRow[] | null>(null)
   const [reportLines, setReportLines] = useState<CourseReportLine[] | null>(null)
+  const [budgetBadge, setBudgetBadge] = useState<BudgetBadge | null>(null)
   const [invoiceRows, setInvoiceRows] = useState<CourseInvoiceRow[] | null>(null)
   const [docsKey, setDocsKey] = useState(0)
   const [peopleType, setPeopleType] = useState<PersonType>('student')
@@ -348,6 +351,7 @@ export function CourseDetailPage() {
     alunni: (matches.people.student?.length ?? 0) > 0,
     documenti: matches.docs.length > 0,
     verbali: matches.lines.length > 0,
+    piano: query.length >= 3 && matchesSearch('piano finanziario scheda finanziaria rendicontazione voci quote massimali residuo', query),
     fatture: matches.invoices.length > 0,
     genera: matches.genera,
     fad: matches.fad,
@@ -382,6 +386,7 @@ export function CourseDetailPage() {
   const balance = (reportLines ?? []).reduce((n, l) => n + Number(l.amount_balance ?? 0), 0)
   const recognized = (reportLines ?? []).reduce((n, l) => n + Number(l.amount_recognized ?? 0), 0)
   const hasLines = (reportLines?.length ?? 0) > 0
+  const approvedBudget = (reportLines ?? []).reduce((n, l) => n + Number(l.amount_budget ?? 0), 0)
   const billing = courseInvoiceSummary(invoiceRows ?? [], reportLines ?? [])
 
   const kpis: KpiCardItem[] = [
@@ -846,6 +851,26 @@ export function CourseDetailPage() {
               </button>
               : gli importi compaiono qui.
             </p>
+          )}
+        </CollapsibleSection>
+
+        <CollapsibleSection
+          id="piano"
+          title="Piano finanziario"
+          badge={budgetBadge?.text ?? ''}
+          badgeTone={budgetBadge?.tone ?? 'muted'}
+          summary="Uso interno, non va alla Regione · voci B1–B4, quote dei soci, massimali, preventivo e consuntivo, pagato e residuo"
+          open={isOpen('piano')}
+          onToggle={() => toggle('piano')}
+          dimmed={searching && !sectionHasMatch.piano}
+        >
+          {isOpen('piano') && (
+            <CourseBudgetPanel
+              course={course}
+              recognized={hasLines && recognized > 0 ? recognized : null}
+              approvedFromReport={approvedBudget > 0 ? approvedBudget : null}
+              onSummary={setBudgetBadge}
+            />
           )}
         </CollapsibleSection>
 
