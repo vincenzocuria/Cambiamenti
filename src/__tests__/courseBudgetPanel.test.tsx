@@ -20,7 +20,11 @@ vi.mock('../services/courseBudget', () => ({
     lines: [
       {
         id: 'l1', course_id: 'k', item_code: 'B.2.5', label: '', person_id: 'manuel', payee: '', figure: 'tutor',
-        percent: null, amount: 5295.53, hours: 179.75, days: null, sort: 0, notes: '', created_at: '',
+        percent: null, amount: 5295.53, hours: 179.75, days: null, sort: 0, notes: '', created_at: '', contract_type: 'cococo',
+      },
+      {
+        id: 'l2', course_id: 'k', item_code: 'B.2.8', label: 'Noleggio PC', person_id: null, payee: '', supplier_id: 's1', figure: 'supplier',
+        percent: null, amount: 1000, hours: null, days: null, sort: 1, notes: '', created_at: '',
       },
     ],
     shares: [{ course_id: 'k', person_id: 'manuel', percent: 25, notes: '' }],
@@ -29,6 +33,11 @@ vi.mock('../services/courseBudget', () => ({
     payments: [],
     monthlyPayments: [],
     bands: {},
+    suppliers: [{ id: 's1', name: 'Multimedia Services', vat_number: '', tax_code: '', email: '', related_party: true, notes: '', created_at: '' }],
+    charges: [
+      { id: 'ch1', code: 'inps_gs', label: 'INPS gestione separata', rate: 23.3533, base: 'cococo', to_confirm: false, source: '', active: true, sort: 1 },
+    ],
+    invoices: [],
     enabled: true,
   }),
 }))
@@ -46,7 +55,7 @@ describe('CourseBudgetPanel', () => {
     })
     await act(async () => {})
     const text = el.textContent ?? ''
-    for (const s of ['Preparazione', 'Realizzazione', 'Direzione e controllo interno', '29,46 €/ora', 'Da recuperare', '20.755,87', 'Quote delle persone', 'Mancano 1.217,32']) {
+    for (const s of ['Preparazione', 'Realizzazione', 'Direzione e controllo interno', '29,46 €/ora', 'Da recuperare', '19.755,87', 'Quote delle persone', 'Oneri stimati', '1.236,68', 'Margine', 'fornitore collegato', 'Fornitori (1)']) {
       expect(text).toContain(s)
     }
   })

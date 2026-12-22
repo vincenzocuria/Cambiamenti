@@ -40,6 +40,49 @@ export interface CourseBudget {
   updated_at: string
 }
 
+export type ContractType = 'cococo' | 'cococo_reduced' | 'occasional' | 'invoice' | 'employee' | 'other'
+
+export const CONTRACT_LABELS: Record<ContractType, string> = {
+  cococo: 'Co.co.co.',
+  cococo_reduced: 'Co.co.co. (pensionato / altra cassa)',
+  occasional: 'Prestazione occasionale',
+  invoice: 'Fattura (P.IVA / fornitore)',
+  employee: 'Dipendente',
+  other: 'Altro',
+}
+
+export interface Supplier {
+  id: string
+  name: string
+  vat_number: string
+  tax_code: string
+  email: string
+  related_party: boolean
+  notes: string
+  created_at: string
+}
+
+export type ChargeBase = 'cococo' | 'cococo_reduced' | 'irap' | 'total'
+
+export const CHARGE_BASE_LABELS: Record<ChargeBase, string> = {
+  cococo: 'compensi co.co.co.',
+  cococo_reduced: 'compensi co.co.co. ridotti',
+  irap: 'base IRAP stimata',
+  total: 'totale',
+}
+
+export interface BudgetCharge {
+  id: string
+  code: string
+  label: string
+  rate: number
+  base: ChargeBase
+  to_confirm: boolean
+  source: string
+  active: boolean
+  sort: number
+}
+
 export interface CourseBudgetLine {
   id: string
   course_id: string
@@ -47,6 +90,9 @@ export interface CourseBudgetLine {
   label: string
   person_id: string | null
   payee: string
+  supplier_id?: string | null
+  invoice_id?: string | null
+  contract_type?: ContractType | null
   figure: BudgetFigure
   percent: number | null
   amount: number | null
@@ -78,7 +124,18 @@ export interface RateCap {
 /** Riga di un modello: come una riga del piano, senza corso. */
 export type TemplateLine = Pick<
   CourseBudgetLine,
-  'item_code' | 'label' | 'person_id' | 'payee' | 'figure' | 'percent' | 'amount' | 'hours' | 'days' | 'notes'
+  | 'item_code'
+  | 'label'
+  | 'person_id'
+  | 'payee'
+  | 'supplier_id'
+  | 'contract_type'
+  | 'figure'
+  | 'percent'
+  | 'amount'
+  | 'hours'
+  | 'days'
+  | 'notes'
 >
 export type TemplateShare = Pick<CourseBudgetShare, 'person_id' | 'percent' | 'notes'>
 
@@ -417,7 +474,46 @@ export interface PersonSummary {
   advice: string
 }
 
+/** Tipo di rapporto della riga: i fornitori e i costi sono fatture se non indicato. */
+export function effectiveContract(line: Pick<CourseBudgetLine, 'contract_type' | 'figure'>): ContractType | null {
+  if (line.contract_type) return line.contract_type
+  if (line.figure === 'supplier' || line.figure === 'cost') return 'invoice'
+  return null
+}
+
+export interface ChargeRow {
+  charge: BudgetCharge
+  base: number
+  amount: number
+}
+
+/** Base di calcolo di un onere sulle righe del piano. */
+export function chargeBase(base: ChargeBase, rows: BudgetRow[], total: number | null): number {
+  const sumOf = (pred: (r: BudgetRow) => boolean) => round2(rows.filter(pred).reduce((n, r) => n + r.amount, 0))
+  if (base === 'cococo') return sumOf((r) => effectiveContract(r.line) === 'cococo')
+  if (base === 'cococo_reduced') return sumOf((r) => effectiveContract(r.line) === 'cococo_reduced')
+  if (base === 'total') return total ?? 0
+  // IRAP: valore della produzione ≈ ricavi meno costi deducibili (fatture di fornitori e professionisti);
+  // compensi co.co.co., occasionali e relativi contributi non si deducono.
+  const deductible = sumOf((r) => effectiveContract(r.line) === 'invoice')
+  return round2(Math.max(0, (total ?? 0) - deductible))
+}
+
+export function computeCharges(charges: BudgetCharge[], rows: BudgetRow[], total: number | null): ChargeRow[] {
+  return charges
+    .filter((c) => c.active)
+    .sort((a, b) => a.sort - b.sort)
+    .map((charge) => {
+      const base = chargeBase(charge.base, rows, total)
+      return { charge, base, amount: round2((base * Number(charge.rate)) / 100) }
+    })
+}
+
 export interface BudgetInput {
+  /** Oneri a carico dell'ente da stimare (INPS, INAIL, IRAP). */
+  charges?: BudgetCharge[]
+  /** Fornitori, per segnalare quelli collegati. */
+  suppliers?: Supplier[]
   /** Importo approvato (preventivo). */
   approved?: number | null
   /** Importo erogato (consuntivo); null = non ancora erogato. */
@@ -445,6 +541,11 @@ export interface BudgetSummary {
   difference: number | null
   paid: number
   residual: number
+  /** Oneri stimati a carico dell'ente. */
+  charges: ChargeRow[]
+  chargesTotal: number
+  /** Totale meno righe meno oneri: quello che resta a Cambia-Menti. */
+  margin: number | null
   people: PersonSummary[]
   /** Pagamenti del corso non collegati a una riga del piano. */
   unlinked: BudgetPayment[]
@@ -568,6 +669,23 @@ export function computeBudget(input: BudgetInput): BudgetSummary {
     }
   }
 
+  const charges = computeCharges(input.charges ?? [], rows, total)
+  const chargesTotal = sumBy(charges, (c) => c.amount)
+  const noContract = rows.filter((r) => r.line.person_id && !effectiveContract(r.line)).length
+  if (noContract && charges.length) {
+    warnings.push(
+      `${noContract} ${noContract === 1 ? 'riga con persona non ha' : 'righe con persona non hanno'} il tipo di rapporto: i loro oneri non sono stimati.`,
+    )
+  }
+  for (const r of rows) {
+    const sup = r.line.supplier_id ? input.suppliers?.find((x) => x.id === r.line.supplier_id) : null
+    if (sup?.related_party) {
+      warnings.push(
+        `${r.line.item_code}: ${sup.name} è un fornitore collegato. Servizio reale, a prezzo di mercato, con il parere del commercialista.`,
+      )
+    }
+  }
+
   const unlinked = payments.filter((p) => !p.budget_line_id || !lineIds.has(p.budget_line_id))
   const paid = sumBy(rows, (r) => r.paid)
   return {
@@ -581,6 +699,9 @@ export function computeBudget(input: BudgetInput): BudgetSummary {
     difference,
     paid,
     residual: round2(assigned - paid),
+    charges,
+    chargesTotal,
+    margin: total == null ? null : round2(total - assigned - chargesTotal),
     people,
     unlinked,
     warnings,
@@ -653,6 +774,8 @@ export function toTemplate(
         label: l.label,
         person_id: keepPeople ? l.person_id : null,
         payee: l.payee,
+        supplier_id: l.supplier_id ?? null,
+        contract_type: l.contract_type ?? null,
         figure: l.figure,
         percent: l.percent,
         amount: l.amount,
@@ -672,6 +795,8 @@ export function linesFromTemplate(courseId: string, tpl: { lines: TemplateLine[]
     label: l.label ?? '',
     person_id: l.person_id ?? null,
     payee: l.payee ?? '',
+    supplier_id: l.supplier_id ?? null,
+    contract_type: l.contract_type ?? null,
     figure: l.figure ?? 'other',
     percent: l.percent ?? null,
     amount: l.amount ?? null,
@@ -686,6 +811,7 @@ export function linesFromTemplate(courseId: string, tpl: { lines: TemplateLine[]
 export function budgetExportRows(
   summary: BudgetSummary,
   nameOf: (personId: string) => string,
+  supplierName?: (supplierId: string) => string,
 ): { headers: string[]; rows: string[][] } {
   const headers = [
     'Voce',
@@ -706,7 +832,9 @@ export function budgetExportRows(
   for (const macro of COST_MACROS) {
     rows.push([macro.code.replace('B', 'B '), macro.label.toUpperCase(), '', '', '', '', '', '', '', '', '', ''])
     for (const r of summary.rows.filter((x) => macroOf(x.line.item_code) === macro.code)) {
-      const who = r.line.person_id ? nameOf(r.line.person_id) : r.line.payee
+      const who = r.line.person_id
+        ? nameOf(r.line.person_id)
+        : (r.line.supplier_id && supplierName?.(r.line.supplier_id)) || r.line.payee
       const qty = r.line.hours != null ? `${r.line.hours} ore` : r.line.days != null ? `${r.line.days} gg` : ''
       rows.push([
         r.line.item_code,
@@ -758,6 +886,25 @@ export function budgetExportRows(
   ])
   if (summary.difference != null) {
     rows.push(['', 'Da recuperare', '', '', '', '', money(summary.difference), '', '', '', '', ''])
+  }
+  for (const c of summary.charges) {
+    rows.push([
+      '',
+      `Onere stimato: ${c.charge.label}${c.charge.to_confirm ? ' (da confermare)' : ''}`,
+      '',
+      '',
+      c.charge.rate.toFixed(2).replace('.', ','),
+      money(c.base),
+      money(c.amount),
+      '',
+      '',
+      '',
+      '',
+      '',
+    ])
+  }
+  if (summary.margin != null && summary.charges.length) {
+    rows.push(['', 'Margine dopo gli oneri stimati', '', '', '', '', money(summary.margin), '', '', '', '', ''])
   }
   return { headers, rows }
 }
